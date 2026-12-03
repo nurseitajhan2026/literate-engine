@@ -1,12 +1,12 @@
 """Интерактивный чат с агентом в терминале.
 
-Запуск:  python -m agent.chat
+Запуск:  python -m agent.chat [--profile assistant|support]
 """
 
 import anthropic
 
-from agent.setup import IDS_FILE, load_ids
-from agent.tools import run_custom_tool
+from agent.profiles import load_profile, run_custom_tool
+from agent.setup import IDS_FILE, load_ids, parse_profile
 
 
 def ask_approval(event) -> bool:
@@ -15,7 +15,7 @@ def ask_approval(event) -> bool:
     return input("Разрешить? [y/N] ").strip().lower() in {"y", "yes", "д", "да"}
 
 
-def run_turn(client: anthropic.Anthropic, session_id: str, text: str) -> None:
+def run_turn(client: anthropic.Anthropic, profile, session_id: str, text: str) -> None:
     send = lambda events: client.beta.sessions.events.send(session_id=session_id, events=events)
 
     # Сначала открываем поток, потом отправляем сообщение — чтобы не пропустить события.
@@ -35,7 +35,7 @@ def run_turn(client: anthropic.Anthropic, session_id: str, text: str) -> None:
                         "result": "allow" if ask_approval(event) else "deny",
                     }])
             elif event.type == "agent.custom_tool_use":
-                result, is_error = run_custom_tool(event.name, event.input)
+                result, is_error = run_custom_tool(profile, event.name, event.input)
                 send([{
                     "type": "user.custom_tool_result",
                     "custom_tool_use_id": event.id,
@@ -52,15 +52,22 @@ def run_turn(client: anthropic.Anthropic, session_id: str, text: str) -> None:
 
 
 def main() -> None:
-    ids = load_ids()
-    if "agent_id" not in ids:
-        raise SystemExit(f"Нет {IDS_FILE.name}. Сначала выполните: python -m agent.setup")
+    profile_name = parse_profile()
+    profile = load_profile(profile_name)
+    agent_id = load_ids().get("agents", {}).get(profile_name)
+    if agent_id is None:
+        raise SystemExit(
+            f"Агент «{profile_name}» не найден в {IDS_FILE.name}. "
+            f"Сначала выполните: python -m agent.setup --profile {profile_name}"
+        )
 
     client = anthropic.Anthropic()
     session = client.beta.sessions.create(
-        agent=ids["agent_id"], environment_id=ids["environment_id"], title="Чат в терминале"
+        agent=agent_id,
+        environment_id=load_ids()["environment_id"],
+        title=f"{profile.AGENT_NAME}: чат в терминале",
     )
-    print(f"Сессия {session.id}. Пишите сообщение (exit — выход).\n")
+    print(f"{profile.AGENT_NAME} · сессия {session.id}. Пишите сообщение (exit — выход).\n")
 
     while True:
         try:
@@ -73,7 +80,7 @@ def main() -> None:
             continue
         print("Агент: ", end="", flush=True)
         try:
-            run_turn(client, session.id, text)
+            run_turn(client, profile, session.id, text)
         except anthropic.AuthenticationError:
             raise SystemExit("Нет доступа к API: выполните `ant auth login` или задайте ANTHROPIC_API_KEY.")
         except anthropic.RateLimitError:

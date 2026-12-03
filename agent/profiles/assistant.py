@@ -1,7 +1,9 @@
-"""Настройки агента: модель, системный промпт, инструменты."""
+"""Профиль: универсальный ассистент с bash, файлами и запуском кода."""
+
+from datetime import datetime
 
 AGENT_NAME = "Universal Assistant"
-MODEL = "claude-opus-5-5"
+MODEL = {"id": "claude-opus-5-5", "effort": "high"}
 
 SYSTEM_PROMPT = """Ты — универсальный ИИ-ассистент. Отвечай на языке пользователя.
 У тебя есть своё рабочее окружение: bash, работа с файлами и запуск кода.
@@ -9,8 +11,7 @@ SYSTEM_PROMPT = """Ты — универсальный ИИ-ассистент. 
 обработать данные, создать файл. Готовые файлы сохраняй в /mnt/session/outputs/.
 Если задачу нельзя выполнить имеющимися инструментами — честно скажи об этом."""
 
-# Веб-поиск и загрузка страниц выключены по умолчанию.
-# Чтобы включить: поставьте True и пересоздайте/обновите агента (python -m agent.setup).
+# Веб-поиск и загрузка страниц выключены. Чтобы включить: True + python -m agent.setup
 ENABLE_WEB = False
 
 TOOLS = [
@@ -22,7 +23,6 @@ TOOLS = [
             {"name": "web_search", "enabled": ENABLE_WEB},
         ],
     },
-    # Пример собственного инструмента: выполняется на вашем компьютере (см. agent/tools.py).
     {
         "type": "custom",
         "name": "get_current_time",
@@ -30,3 +30,10 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
 ]
+
+
+def get_current_time(_: dict) -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+HANDLERS = {"get_current_time": get_current_time}
